@@ -1,0 +1,7 @@
+# Only the app is published. Personal list, planning docs and local settings stay on this computer.
+private/
+product/
+draft prd/
+.claude/
+*.backup.json
+kniyot-backup-*.json
