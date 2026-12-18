@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="theme-color" content="#111628">
+  <title>קניות</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600&display=swap" crossorigin="anonymous">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-row">
+      <h1 class="title">קניות</h1>
+      <div class="actions">
+        <button class="icon-btn" id="undo" aria-label="ביטול" title="ביטול (Ctrl+Z)" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 7H9.5a5.5 5.5 0 0 0 0 11H13M15 7l-3.5-3.5M15 7l-3.5 3.5"/></svg>
+        </button>
+        <button class="icon-btn" id="redo" aria-label="חזרה" title="חזרה (Ctrl+Y)" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 7H9.5a5.5 5.5 0 0 0 0 11H13M15 7l-3.5-3.5M15 7l-3.5 3.5" transform="scale(-1,1) translate(-24,0)"/></svg>
+        </button>
+        <button class="icon-btn" id="open-manage" aria-label="הגדרות ומתכונים" title="הגדרות ומתכונים">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+        </button>
+        <button class="icon-btn" id="theme" aria-label="ערכת צבעים">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 0 0 16z" class="fill"/></svg>
+        </button>
+      </div>
+    </div>
+    <div class="segmented" role="tablist" aria-label="תצוגה">
+      <button role="tab" id="mode-all" data-mode="all">כל הפריטים</button>
+      <button role="tab" id="mode-shop" data-mode="shop">לקנייה <span class="seg-count" id="shop-count"></span></button>
+    </div>
+  </header>
+
+  <main id="list" class="list"></main>
+
+  <footer class="addbar">
+    <div class="suggest" id="suggest" hidden></div>
+    <form class="add-form" id="add-form" autocomplete="off">
+      <button type="button" class="scope-chip" id="scope-chip" hidden></button>
+      <input id="add-input" type="text" placeholder="הוספת פריט…" enterkeyhint="done" aria-label="הוספת פריט">
+    </form>
+  </footer>
+
+  <dialog id="edit-sheet" class="sheet" aria-labelledby="edit-title">
+    <form id="edit-form" class="sheet-body">
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <h2 id="edit-title" class="sheet-title">עריכת פריט</h2>
+      <label class="field">
+        <span class="field-label">שם</span>
+        <input id="edit-name" type="text" required>
+      </label>
+      <p class="field-error" id="edit-error" hidden></p>
+      <label class="field">
+        <span class="field-label">כמות / הערה</span>
+        <input id="edit-note" type="text" placeholder="לדוגמה: 2, 4 ליטר, לבדוק">
+      </label>
+      <div class="field">
+        <span class="field-label" id="edit-cats-label">קטגוריה</span>
+        <div class="chips" id="edit-cats" role="radiogroup" aria-labelledby="edit-cats-label"></div>
+      </div>
+      <div class="field" id="edit-tags-field" hidden>
+        <span class="field-label">ברשימה בשביל</span>
+        <div class="chips" id="edit-tags"></div>
+      </div>
+      <div class="sheet-actions">
+        <button type="submit" class="btn primary">שמירה</button>
+        <button type="button" id="edit-delete" class="btn danger">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>
+          מחיקה
+        </button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="group-sheet" class="sheet" aria-labelledby="group-title">
+    <form id="group-form" class="sheet-body">
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <div class="sheet-title-row">
+        <h2 id="group-title" class="sheet-title"></h2>
+        <button type="button" class="link-btn" id="group-all"></button>
+      </div>
+      <p class="sheet-hint hint" id="group-hint"></p>
+      <ul class="pick-list" id="group-list"></ul>
+      <div class="sheet-actions">
+        <button type="submit" class="btn primary" id="group-add">הוספה</button>
+        <button type="button" class="btn ghost" id="group-cancel">ביטול</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Manage page: shortcuts, recipes, backup -->
+  <dialog id="manage" class="page" aria-labelledby="manage-title">
+    <div class="page-head">
+      <button type="button" class="icon-btn" id="manage-close" aria-label="חזרה לרשימה">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+      </button>
+      <h2 id="manage-title" class="page-title">הגדרות</h2>
+    </div>
+
+    <section class="page-section">
+      <div class="section-head">
+        <h3 class="section-title">מתכונים</h3>
+        <button type="button" class="link-btn" id="new-recipe">+ מתכון חדש</button>
+      </div>
+      <ul class="recipe-list" id="recipe-list"></ul>
+    </section>
+
+    <section class="page-section">
+      <h3 class="section-title">קיצורים בראש הרשימה</h3>
+      <label class="switch-row">
+        <span>הצגת שורת הקיצורים</span>
+        <input type="checkbox" id="show-quick" role="switch">
+      </label>
+      <p class="section-hint hint">הכוכב ליד מתכון קובע אם הוא מופיע בשורה.</p>
+    </section>
+
+    <section class="page-section">
+      <h3 class="section-title">תצוגה</h3>
+      <label class="switch-row">
+        <span>ערכת צבעים לפי המכשיר</span>
+        <input type="checkbox" id="follow-system" role="switch">
+      </label>
+      <label class="switch-row">
+        <span>הצגת הסברים</span>
+        <input type="checkbox" id="show-hints" role="switch">
+      </label>
+    </section>
+
+    <section class="page-section">
+      <h3 class="section-title">גיבוי</h3>
+      <p class="section-hint hint" id="backup-status"></p>
+      <div class="row-actions">
+        <button type="button" class="btn primary" id="export">ייצוא קובץ גיבוי</button>
+        <button type="button" class="btn ghost" id="import">ייבוא מקובץ</button>
+        <input type="file" id="import-file" accept="application/json,.json" hidden>
+      </div>
+    </section>
+  </dialog>
+
+  <!-- Recipe editor -->
+  <dialog id="recipe-editor" class="sheet tall" aria-labelledby="recipe-editor-title">
+    <form id="recipe-form" class="sheet-body" autocomplete="off">
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <div class="sheet-title-row start">
+        <button type="button" class="icon-btn" id="recipe-back" aria-label="חזרה בלי לשמור">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+        </button>
+        <h2 id="recipe-editor-title" class="sheet-title">מתכון</h2>
+      </div>
+      <label class="field">
+        <span class="field-label">שם</span>
+        <input id="recipe-name" type="text" required>
+      </label>
+      <p class="field-error" id="recipe-error" hidden></p>
+      <div class="field">
+        <span class="field-label">מצרכים</span>
+        <ul class="ing-list" id="ing-list"></ul>
+      </div>
+      <!-- One bar pinned to the bottom (above the keyboard): add an ingredient, save, delete.
+           Suggestions open upwards from it, like the main add bar. -->
+      <div class="sheet-actions recipe-bar">
+        <div class="ing-add">
+          <div class="suggest" id="ing-suggest" hidden></div>
+          <input id="ing-input" type="text" placeholder="הוספת מצרך…" aria-label="הוספת מצרך" enterkeyhint="done">
+        </div>
+        <button type="submit" class="btn primary">שמירה</button>
+        <button type="button" id="recipe-delete" class="icon-btn danger" aria-label="מחיקת מתכון" title="מחיקת מתכון">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>
+        </button>
+      </div>
+    </form>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" popover="manual">
+    <span id="toast-text"></span>
+    <button type="button" id="toast-undo">ביטול</button>
+  </div>
+
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
