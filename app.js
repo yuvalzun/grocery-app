@@ -5,6 +5,7 @@ const PREFS_KEY = 'grocery.prefs.v1';
 const HISTORY_LIMIT = 100;
 
 // ---------- State ----------
+const ONCE = 'once'; // id of the "רק הפעם" category; defined first, loadData() uses it
 let data = loadData();
 let prefs = loadPrefs();
 const past = [];
@@ -16,14 +17,22 @@ function loadData() {
     try {
       const parsed = JSON.parse(raw);
       // Light check only: strict validation is for imported files, so an older saved list is never rejected.
-      if (parsed && Array.isArray(parsed.categories) && Array.isArray(parsed.items) && Array.isArray(parsed.groups)) return parsed;
+      if (parsed && Array.isArray(parsed.categories) && Array.isArray(parsed.items) && Array.isArray(parsed.groups)) return withOnce(parsed);
     } catch (e) { console.error('Failed to read saved data', e); }
     // Unreadable: never overwrite it. Keep a copy aside so it can still be recovered by hand.
     try { localStorage.setItem(`${DATA_KEY}.broken.${Date.now()}`, raw); } catch { /* storage full */ }
   }
-  const seed = buildSeed();
+  const seed = withOnce(buildSeed());
   localStorage.setItem(DATA_KEY, JSON.stringify(seed));
   return seed;
+}
+
+// "רק הפעם": items bought once and not kept in the catalog. Ticking one deletes it.
+// A real category (first in every list), so backups, editing and moving it out work as usual.
+const isOnce = (item) => item && item.categoryId === ONCE;
+function withOnce(d) {
+  if (!d.categories.some((c) => c.id === ONCE)) d.categories.push({ id: ONCE, name: 'רק הפעם', order: -1 });
+  return d;
 }
 
 function loadPrefs() {
@@ -79,6 +88,12 @@ function redo() {
 }
 
 function toggleItem(id) {
+  const once = data.items.find((it) => it.id === id);
+  if (isOnce(once)) {
+    change((d) => { d.items = d.items.filter((it) => it.id !== id); });
+    showToast(`${once.name} נקנה והוסר`);
+    return;
+  }
   change((d) => {
     const item = d.items.find((it) => it.id === id);
     if (!item) return;
@@ -93,6 +108,7 @@ function clearCategory(catId) {
   const count = data.items.filter((it) => it.categoryId === catId && it.needed).length;
   if (!count) return;
   change((d) => {
+    if (catId === ONCE) { d.items = d.items.filter((it) => it.categoryId !== ONCE); return; }
     d.items.forEach((it) => {
       if (it.categoryId !== catId || !it.needed) return;
       it.needed = false;
@@ -174,8 +190,8 @@ function render() {
   for (const cat of cats) {
     const items = data.items.filter((it) => it.categoryId === cat.id);
     const needed = items.filter((it) => it.needed);
-    const visible = shop ? needed : [...needed, ...items.filter((it) => !it.needed)];
-    if (!visible.length) continue;
+    const owned = shop ? [] : items.filter((it) => !it.needed);
+    if (!needed.length && !owned.length) continue;
 
     // In the "to buy" view a category is never collapsed, so nothing needed can hide.
     const collapsed = !shop && prefs.collapsed.includes(cat.id);
@@ -191,7 +207,10 @@ function render() {
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
           </button>
         </div>
-        <ul class="items">${visible.map(itemHtml).join('')}</ul>
+        <div class="cat-card">
+          ${needed.length ? `<ul class="items">${needed.map(itemHtml).join('')}</ul>` : ''}
+          ${owned.length ? `<ul class="items owned">${owned.map(itemHtml).join('')}</ul>` : ''}
+        </div>
       </section>`;
   }
 
@@ -233,7 +252,9 @@ function render() {
 
   // Top bar state
   const total = data.items.filter((it) => it.needed).length;
-  document.getElementById('shop-count').textContent = total ? `(${total})` : '';
+  document.getElementById('shop-count').textContent = total || '';
+  document.body.dataset.mode = shop ? 'shop' : 'all';
+  listEl.classList.toggle('shop', shop);
   document.getElementById('mode-all').setAttribute('aria-selected', String(!shop));
   document.getElementById('mode-shop').setAttribute('aria-selected', String(shop));
   document.getElementById('undo').disabled = !past.length;
@@ -442,7 +463,11 @@ function renderSuggest() {
   let html = '';
   if (pickingFor) {
     html = `<p class="suggest-title">לאיזו קטגוריה להוסיף את "${esc(pickingFor)}"?</p>
-      <div class="chips">${sortedCats().map((c) =>
+      <button type="button" class="suggest-row once-row" data-create-in="${ONCE}">
+        <span class="suggest-name">${esc(catName(ONCE))}</span>
+        <span class="suggest-meta">נמחק אחרי שקונים</span>
+      </button>
+      <div class="chips">${sortedCats().filter((c) => c.id !== ONCE).map((c) =>
         `<button type="button" class="chip" data-create-in="${c.id}">${esc(c.name)}</button>`).join('')}</div>`;
   } else {
     const list = matches(q);
@@ -517,11 +542,14 @@ addInput.addEventListener('keydown', (e) => {
 addForm.addEventListener('submit', (e) => {
   e.preventDefault();
   const q = addInput.value.trim();
-  if (!q) return;
+  if (!q) { addInput.focus(); return; } // the + button with nothing typed: open the keyboard
   const exact = findByName(q);
   if (exact) pickExisting(exact.id);
   else startNew();
 });
+
+// The + button doesn't take focus from the field, so the keyboard stays up between items.
+document.getElementById('add-btn').addEventListener('pointerdown', (e) => e.preventDefault());
 
 // Keep the keyboard open while tapping suggestions.
 suggestEl.addEventListener('pointerdown', (e) => e.preventDefault());
@@ -615,6 +643,7 @@ editForm.addEventListener('submit', (e) => {
       it.name = name;
       it.note = note;
       it.categoryId = editCat;
+      if (editCat === ONCE) it.needed = true;
       if (tagsChanged) {
         it.tags = editTags.filter((t) => it.tags.includes(t));
         delete it.byTag; // removing a tag here means "keep it, just not for that recipe"
@@ -911,13 +940,13 @@ function renderIngSuggest() {
   let html = '';
   if (ingPickingFor) {
     html = `<p class="suggest-title">לאיזו קטגוריה שייך "${esc(ingPickingFor)}"?</p>
-      <div class="chips">${sortedCats().map((c) =>
+      <div class="chips">${sortedCats().filter((c) => c.id !== ONCE).map((c) =>
         `<button type="button" class="chip" data-ing-cat="${c.id}">${esc(c.name)}</button>`).join('')}</div>`;
   } else {
     const nq = norm(q);
     const used = new Set(draft.ingredients.map((i) => i.itemId).filter(Boolean));
     html = data.items
-      .filter((it) => norm(it.name).includes(nq))
+      .filter((it) => !isOnce(it) && norm(it.name).includes(nq))
       .sort((a, b) => norm(b.name).startsWith(nq) - norm(a.name).startsWith(nq))
       .slice(0, 6)
       .map((it) => `<button type="button" class="suggest-row" data-ing-item="${it.id}" ${used.has(it.id) ? 'aria-disabled="true"' : ''}>
@@ -1100,6 +1129,7 @@ document.getElementById('import-file').addEventListener('change', async (e) => {
     d.categories = obj.categories;
     d.items = obj.items;
     d.groups = obj.groups;
+    withOnce(d);
   });
   if (managePage.open) renderManage();
   showToast(`יובאו ${obj.items.length} פריטים ו-${obj.groups.length} מתכונים`);
