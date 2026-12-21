@@ -17,12 +17,14 @@
     <div class="topbar-row">
       <h1 class="title">קניות</h1>
       <div class="actions">
+        <div class="history">
         <button class="icon-btn" id="undo" aria-label="ביטול" title="ביטול (Ctrl+Z)" disabled>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 7H9.5a5.5 5.5 0 0 0 0 11H13M15 7l-3.5-3.5M15 7l-3.5 3.5"/></svg>
         </button>
         <button class="icon-btn" id="redo" aria-label="חזרה" title="חזרה (Ctrl+Y)" disabled>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 7H9.5a5.5 5.5 0 0 0 0 11H13M15 7l-3.5-3.5M15 7l-3.5 3.5" transform="scale(-1,1) translate(-24,0)"/></svg>
         </button>
+        </div>
         <button class="icon-btn" id="open-manage" aria-label="הגדרות ומתכונים" title="הגדרות ומתכונים">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
         </button>
@@ -32,6 +34,7 @@
       </div>
     </div>
     <div class="segmented" role="tablist" aria-label="תצוגה">
+      <span class="seg-thumb" aria-hidden="true"></span>
       <button role="tab" id="mode-all" data-mode="all">כל הפריטים</button>
       <button role="tab" id="mode-shop" data-mode="shop">לקנייה <span class="seg-count" id="shop-count"></span></button>
     </div>
@@ -44,6 +47,9 @@
     <form class="add-form" id="add-form" autocomplete="off">
       <button type="button" class="scope-chip" id="scope-chip" hidden></button>
       <input id="add-input" type="text" placeholder="הוספת פריט…" enterkeyhint="done" aria-label="הוספת פריט">
+      <button type="submit" class="add-btn" id="add-btn" aria-label="הוספה">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+      </button>
     </form>
   </footer>
 

@@ -5,3 +5,6 @@ draft prd/
 .claude/
 *.backup.json
 kniyot-backup-*.json
+
+# Design drafts (local exploration, not part of the app)
+design-drafts/
