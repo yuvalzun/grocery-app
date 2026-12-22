@@ -36,7 +36,7 @@ function withOnce(d) {
 }
 
 function loadPrefs() {
-  const defaults = { theme: 'system', mode: 'all', collapsed: [], showQuick: true, showHints: true, lastBackup: null, firstSeen: Date.now() };
+  const defaults = { theme: 'system', mode: 'all', collapsed: [], collapsedShop: [], showQuick: true, showHints: true, lastBackup: null, firstSeen: Date.now() };
   let p;
   try { p = { ...defaults, ...JSON.parse(localStorage.getItem(PREFS_KEY) || '{}') }; }
   catch { p = defaults; }
@@ -123,6 +123,7 @@ function clearCategory(catId) {
 function selectCategory(catId) {
   const count = data.items.filter((it) => it.categoryId === catId && !it.needed).length;
   if (!count) return;
+  expandCategory(catId); // before the change: the list renders inside it
   change((d) => {
     d.items.forEach((it) => {
       if (it.categoryId !== catId || it.needed) return;
@@ -130,7 +131,6 @@ function selectCategory(catId) {
       delete it.byTag;
     });
   });
-  expandCategory(catId);
   showToast(`סומנו ${count} פריטים מ${catName(catId)}`);
 }
 
@@ -170,7 +170,7 @@ function itemHtml(item) {
     .join('');
   const label = item.needed ? `סמן שנקנה: ${item.name}` : `הוסף לקנייה: ${item.name}`;
   return `
-    <li class="item${item.needed ? '' : ' done'}" style="view-transition-name: it-${item.id}">
+    <li class="item${item.needed ? '' : ' done'}" data-id="${item.id}">
       <button class="check" data-toggle="${item.id}" role="checkbox" aria-checked="${!item.needed}" aria-label="${esc(label)}">
         <span class="box">${CHECK_SVG}</span>
       </button>
@@ -182,8 +182,8 @@ function itemHtml(item) {
     </li>`;
 }
 
-function render() {
-  const shop = prefs.mode === 'shop';
+// The page for one tab, as HTML. Also used for the neighbor tab while swiping.
+function listHtml(shop) {
   const cats = [...data.categories].sort((a, b) => a.order - b.order);
   let html = '';
 
@@ -193,18 +193,15 @@ function render() {
     const owned = shop ? [] : items.filter((it) => !it.needed);
     if (!needed.length && !owned.length) continue;
 
-    // In the "to buy" view a category is never collapsed, so nothing needed can hide.
-    const collapsed = !shop && prefs.collapsed.includes(cat.id);
+    // Each tab folds on its own, so tidying the full list never hides anything in the store.
+    const collapsed = foldedIn(shop).includes(cat.id);
     html += `
-      <section class="category${collapsed ? ' collapsed' : ''}">
+      <section class="category${collapsed ? ' collapsed' : ''}" data-cat="${cat.id}">
         <div class="cat-header">
-          <button class="cat-toggle" data-collapse="${cat.id}" ${shop ? 'aria-disabled="true"' : `aria-expanded="${!collapsed}"`}>
+          <button class="cat-toggle" data-collapse="${cat.id}" aria-expanded="${!collapsed}">
             <span class="cat-name" data-clear="${cat.id}">${esc(cat.name)}</span>
             ${needed.length ? `<span class="cat-count" aria-label="${needed.length} לקנייה">${needed.length}</span>` : ''}
-            ${shop ? '' : CHEVRON_SVG}
-          </button>
-          <button class="icon-btn cat-add" data-add-to="${cat.id}" aria-label="${esc(`הוספה ל${cat.name}`)}">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+            ${CHEVRON_SVG}
           </button>
         </div>
         <div class="cat-card">
@@ -248,7 +245,12 @@ function render() {
         <button class="link-btn" data-backup="1">גיבוי עכשיו</button>
       </div>` + html;
   }
-  listEl.innerHTML = html;
+  return html;
+}
+
+function render() {
+  const shop = prefs.mode === 'shop';
+  listEl.innerHTML = listHtml(shop);
 
   // Top bar state
   const total = data.items.filter((it) => it.needed).length;
@@ -261,15 +263,19 @@ function render() {
   document.getElementById('redo').disabled = !future.length;
 }
 
+// Which categories are folded, per tab.
+const foldedIn = (shop) => (shop ? prefs.collapsedShop : prefs.collapsed);
+function setFolded(shop, ids) {
+  prefs[shop ? 'collapsedShop' : 'collapsed'] = ids;
+  savePrefs();
+}
+const hasNeeded = (catId) => data.items.some((it) => it.categoryId === catId && it.needed);
+
 function update() {
-  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  if (document.startViewTransition && !reduce) {
-    // A quick second tap skips the running animation; that's expected, not an error.
-    const t = document.startViewTransition(render);
-    t.ready.catch(() => {});
-    t.finished.catch(() => {});
-    t.updateCallbackDone.catch(() => {});
-  } else render();
+  // A category that leaves "לקנייה" forgets its fold, so it comes back open next time.
+  const kept = prefs.collapsedShop.filter(hasNeeded);
+  if (kept.length !== prefs.collapsedShop.length) setFolded(true, kept);
+  animateChange(render); // motion.js
 }
 
 // ---------- Theme ----------
@@ -279,6 +285,9 @@ const isDark = () => prefs.theme === 'dark' ||
 
 function applyTheme() {
   const root = document.documentElement;
+  // Colors flip together: without this, only the few elements with a color transition would fade.
+  const hold = !root.classList.contains('no-motion');
+  if (hold) root.classList.add('no-motion');
   if (prefs.theme === 'system') delete root.dataset.theme;
   else root.dataset.theme = prefs.theme;
   const dark = isDark();
@@ -286,6 +295,7 @@ function applyTheme() {
   const btn = document.getElementById('theme');
   btn.title = dark ? 'מעבר למצב בהיר' : 'מעבר למצב כהה';
   btn.setAttribute('aria-label', btn.title);
+  if (hold) { void root.offsetHeight; requestAnimationFrame(() => root.classList.remove('no-motion')); }
 }
 
 function applyHints() {
@@ -321,14 +331,15 @@ function longPress(target) {
     else if (prefs.mode !== 'shop') selectCategory(catId);
     return;
   }
-  if (prefs.mode === 'shop') return;
+  const shop = prefs.mode === 'shop';
   const id = target.closest('[data-collapse]').dataset.collapse;
-  prefs.collapsed = prefs.collapsed.includes(id) ? [] : data.categories.map((c) => c.id);
-  savePrefs();
-  render();
+  const all = data.categories.map((c) => c.id);
+  setFolded(shop, foldedIn(shop).includes(id) ? [] : shop ? all.filter(hasNeeded) : all);
+  listEl.querySelectorAll('.category:not(.leaving)').forEach((sec) => setCollapsed(sec, foldedIn(shop).includes(sec.dataset.cat)));
 }
 
 function cancelPress() {
+  stopCharge();
   if (press) { clearTimeout(press.timer); press = null; }
 }
 
@@ -338,7 +349,8 @@ listEl.addEventListener('pointerdown', (e) => {
   const pressable = e.target.closest('.cat-toggle, [data-tag]');
   if (!pressable || e.button > 0) return;
   const target = e.target;
-  press = { x: e.clientX, y: e.clientY, timer: setTimeout(() => { press = null; longPress(target); }, LONG_PRESS_MS) };
+  startCharge(target);
+  press = { x: e.clientX, y: e.clientY, timer: setTimeout(() => { press = null; stopCharge(); longPress(target); }, LONG_PRESS_MS) };
 });
 listEl.addEventListener('pointermove', (e) => {
   if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 10) cancelPress();
@@ -363,30 +375,22 @@ listEl.addEventListener('click', (e) => {
   const group = e.target.closest('[data-group]');
   if (group) { openGroup(group.dataset.group); return; }
 
-  const addTo = e.target.closest('[data-add-to]');
-  if (addTo) { setScope(addTo.dataset.addTo); addInput.focus(); return; }
-
   if (e.target.closest('[data-backup]')) { exportBackup(); return; }
   if (e.target.closest('[data-import]')) { document.getElementById('import-file').click(); return; }
 
   const header = e.target.closest('[data-collapse]');
-  if (header && prefs.mode !== 'shop') {
+  if (header) {
+    const shop = prefs.mode === 'shop';
     const id = header.dataset.collapse;
-    prefs.collapsed = prefs.collapsed.includes(id)
-      ? prefs.collapsed.filter((c) => c !== id)
-      : [...prefs.collapsed, id];
-    savePrefs();
-    render();
+    const folded = foldedIn(shop);
+    setFolded(shop, folded.includes(id) ? folded.filter((c) => c !== id) : [...folded, id]);
+    setCollapsed(header.closest('.category'), foldedIn(shop).includes(id));
   }
 });
 
 document.querySelectorAll('[data-mode]').forEach((btn) => {
   btn.addEventListener('click', () => {
-    if (prefs.mode === btn.dataset.mode) return;
-    prefs.mode = btn.dataset.mode;
-    savePrefs();
-    window.scrollTo({ top: 0 });
-    update();
+    goToMode(btn.dataset.mode);
   });
 });
 
@@ -417,40 +421,23 @@ const newId = () => (crypto.randomUUID ? crypto.randomUUID() : `id-${Date.now()}
 const sortedCats = () => [...data.categories].sort((a, b) => a.order - b.order);
 
 function expandCategory(catId) {
-  if (prefs.collapsed.includes(catId)) {
-    prefs.collapsed = prefs.collapsed.filter((c) => c !== catId);
-    savePrefs();
-  }
+  [false, true].forEach((shop) => {
+    if (foldedIn(shop).includes(catId)) setFolded(shop, foldedIn(shop).filter((c) => c !== catId));
+  });
 }
 
 // ---------- Add bar ----------
 const addForm = document.getElementById('add-form');
 const addInput = document.getElementById('add-input');
 const suggestEl = document.getElementById('suggest');
-const scopeChip = document.getElementById('scope-chip');
-let scope = null;        // category id when adding from a category's "+"
 let pickingFor = null;   // name of a new item waiting for its category
-
-function setScope(catId) {
-  scope = catId;
-  pickingFor = null;
-  scopeChip.hidden = !catId;
-  if (catId) scopeChip.innerHTML = `${esc(catName(catId))} <span aria-hidden="true">✕</span>`;
-  scopeChip.setAttribute('aria-label', catId ? `הוספה ל${catName(catId)}, לחץ לביטול` : '');
-  addInput.placeholder = catId ? `הוספה ל${catName(catId)}…` : 'הוספת פריט…';
-  renderSuggest();
-}
 
 function matches(query) {
   const q = norm(query);
   if (!q) return [];
-  // In a category: its own items first, then matches from other categories
-  // (so "מלפ" under פירות still finds מלפפונים instead of creating a duplicate).
-  const inScope = (it) => (!scope || it.categoryId === scope ? 1 : 0);
   return data.items
     .filter((it) => norm(it.name).includes(q))
-    .sort((a, b) => (inScope(b) - inScope(a))
-      || (norm(b.name).startsWith(q) - norm(a.name).startsWith(q))
+    .sort((a, b) => (norm(b.name).startsWith(q) - norm(a.name).startsWith(q))
       || (a.needed - b.needed))
     .slice(0, 8);
 }
@@ -473,7 +460,7 @@ function renderSuggest() {
     const list = matches(q);
     // Recipes are found here too, so the shortcut row doesn't have to hold all of them.
     const nq = norm(q);
-    html = scope ? '' : data.groups
+    html = data.groups
       .filter((g) => norm(g.name).includes(nq))
       .slice(0, 3)
       .map((g) => `
@@ -485,13 +472,12 @@ function renderSuggest() {
       <button type="button" class="suggest-row" data-pick="${it.id}" ${it.needed ? 'aria-disabled="true"' : ''}>
         <span class="suggest-name">${esc(it.name)}</span>
         <span class="suggest-meta">${it.needed ? 'כבר ברשימה'
-          : !scope ? esc(catName(it.categoryId))
-          : it.categoryId === scope ? '' : `ב${esc(catName(it.categoryId))}`}</span>
+          : esc(catName(it.categoryId))}</span>
       </button>`).join('');
     const exact = findByName(q);
     if (!exact) {
       html += `<button type="button" class="suggest-row add-new" data-new="1">
-        <span class="suggest-name">+ הוספת "${esc(q)}"${scope ? ` ל${esc(catName(scope))}` : ''}</span>
+        <span class="suggest-name">+ הוספת "${esc(q)}"</span>
         <span class="suggest-meta">פריט חדש</span>
       </button>`;
     }
@@ -504,14 +490,17 @@ function pickExisting(id) {
   const item = data.items.find((it) => it.id === id);
   if (!item || item.needed) return;
   expandCategory(item.categoryId);
+  flash.add(id);
   change(() => { item.needed = true; });
   resetInput();
 }
 
 function createItem(name, catId) {
   expandCategory(catId);
+  const id = newId();
+  flash.add(id);
   change((d) => {
-    d.items.push({ id: newId(), name: name.trim(), categoryId: catId, note: '', needed: true, tags: [] });
+    d.items.push({ id, name: name.trim(), categoryId: catId, note: '', needed: true, tags: [] });
   });
   resetInput();
 }
@@ -519,8 +508,8 @@ function createItem(name, catId) {
 function startNew() {
   const q = addInput.value.trim();
   if (!q) return;
-  if (scope) createItem(q, scope);
-  else { pickingFor = q; renderSuggest(); }
+  pickingFor = q;
+  renderSuggest();
 }
 
 function resetInput() {
@@ -535,7 +524,7 @@ addInput.addEventListener('blur', () => setTimeout(renderSuggest, 0));
 addInput.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     if (addInput.value || pickingFor) resetInput();
-    else { setScope(null); addInput.blur(); }
+    else addInput.blur();
   }
 });
 
@@ -562,9 +551,6 @@ suggestEl.addEventListener('click', (e) => {
   const chip = e.target.closest('[data-create-in]');
   if (chip && pickingFor) createItem(pickingFor, chip.dataset.createIn);
 });
-
-scopeChip.addEventListener('pointerdown', (e) => e.preventDefault());
-scopeChip.addEventListener('click', () => setScope(null));
 
 // ---------- Edit sheet ----------
 const sheet = document.getElementById('edit-sheet');
@@ -620,7 +606,7 @@ editCats.addEventListener('click', (e) => {
   const chip = e.target.closest('[data-cat]');
   if (!chip) return;
   editCat = chip.dataset.cat;
-  renderEditCats();
+  editCats.querySelectorAll('[data-cat]').forEach((c) => c.setAttribute('aria-checked', String(c === chip)));
 });
 
 editForm.addEventListener('submit', (e) => {
@@ -723,6 +709,21 @@ function renderGroupList() {
       </button>
     </li>`;
   }).join('');
+  updateGroupActions();
+}
+
+// Ticks change in place, so the boxes can fade instead of being rebuilt.
+function syncPicks() {
+  groupList.querySelectorAll('[data-pick-item]').forEach((b) => {
+    const on = picks.has(b.dataset.pickItem);
+    b.classList.toggle('off', !on);
+    b.setAttribute('aria-checked', String(on));
+  });
+  updateGroupActions();
+}
+
+function updateGroupActions() {
+  const g = data.groups.find((x) => x.id === openGroupId);
   const adds = [...picks].filter((id) => !tagged.has(id)).length;
   const removes = [...tagged].filter((id) => !picks.has(id)).length;
   if (tagged.size) {
@@ -740,7 +741,7 @@ function renderGroupList() {
 document.getElementById('group-all').addEventListener('click', () => {
   const all = linkable(data.groups.find((x) => x.id === openGroupId));
   picks = picks.size === all.length ? new Set() : new Set(all);
-  renderGroupList();
+  syncPicks();
 });
 
 groupList.addEventListener('click', (e) => {
@@ -748,7 +749,7 @@ groupList.addEventListener('click', (e) => {
   if (!btn) return;
   const id = btn.dataset.pickItem;
   if (picks.has(id)) picks.delete(id); else picks.add(id);
-  renderGroupList();
+  syncPicks();
 });
 
 document.getElementById('group-form').addEventListener('submit', (e) => {
@@ -762,6 +763,7 @@ document.getElementById('group-form').addEventListener('submit', (e) => {
     if (it) expandCategory(it.categoryId);
   });
   groupSheet.close();
+  adds.forEach((id) => flash.add(id));
   change((d) => {
     d.items.forEach((it) => {
       if (adds.includes(it.id)) {
@@ -786,18 +788,39 @@ const toast = document.getElementById('toast');
 const toastUndo = document.getElementById('toast-undo');
 let toastTimer = null;
 
-function hideToast() { if (toast.matches(':popover-open')) toast.hidePopover(); }
+// Rises in, leaves faster. Reversible: showing it again while it leaves just turns it around.
+let toastOut = null;
+function hideToast() {
+  clearTimeout(toastTimer);
+  if (!toast.matches(':popover-open') || toastOut) return;
+  const { opacity, transform } = getComputedStyle(toast);
+  toast.getAnimations().forEach((a) => a.cancel());
+  toastOut = toast.animate([{ opacity, transform }, { opacity: 0, transform: lessMotion() ? 'none' : 'translateY(8px)' }],
+    { duration: 140, easing: EASE_OUT, fill: 'forwards' });
+  const mine = toastOut;
+  toastOut.onfinish = () => { toast.hidePopover(); mine.cancel(); toastOut = null; };
+}
 
 function showToast(text, { canUndo = true } = {}) {
   document.getElementById('toast-text').textContent = text;
   toastUndo.hidden = !canUndo;
-  hideToast();
+  const wasOpen = toast.matches(':popover-open');
+  const from = wasOpen ? { opacity: getComputedStyle(toast).opacity, transform: getComputedStyle(toast).transform }
+    : { opacity: 0, transform: lessMotion() ? 'none' : 'translateY(12px)' };
+  if (toastOut) { toastOut.onfinish = null; toastOut = null; }
+  toast.getAnimations().forEach((a) => a.cancel());
+  if (wasOpen) toast.hidePopover(); // re-enter the top layer, above any sheet opened since
   toast.showPopover();
+  toast.animate([from, { opacity: 1, transform: 'none' }], { duration: 200, easing: EASE_OUT });
   clearTimeout(toastTimer);
   toastTimer = setTimeout(hideToast, 5000);
 }
 
-toastUndo.addEventListener('click', () => { hideToast(); undo(); });
+toastUndo.addEventListener('click', () => {
+  if (toastOut) return; // already leaving: a double tap must not undo a second, unrelated change
+  hideToast();
+  undo();
+});
 
 // ---------- Manage page ----------
 const managePage = document.getElementById('manage');
@@ -862,7 +885,9 @@ recipeListEl.addEventListener('click', (e) => {
       const g = d.groups.find((x) => x.id === id);
       g.pinned = !isPinned(g);
     });
-    renderManage();
+    const on = isPinned(data.groups.find((x) => x.id === id));
+    pin.classList.toggle('on', on);
+    pin.setAttribute('aria-pressed', String(on));
     return;
   }
   const open = e.target.closest('[data-edit-recipe]');
@@ -1143,6 +1168,7 @@ const dialogStack = [];
 let skipPop = 0;
 
 function openDialog(d) {
+  d.stopExit(); // reopened while still sliding out
   d.classList.remove('expanded');
   d.style.transform = '';
   d.showModal();
@@ -1173,12 +1199,6 @@ window.addEventListener('popstate', () => {
 });
 
 // The handle: drag up to open the sheet to full height, drag down to close it (or back to normal size).
-function closeSheetAnimated(d) {
-  d.style.transition = 'transform 180ms cubic-bezier(0.2, 0, 0, 1)';
-  d.style.transform = 'translateY(100%)';
-  setTimeout(() => { d.close(); d.style.transition = ''; d.style.transform = ''; }, 180);
-}
-
 document.querySelectorAll('dialog.sheet').forEach((d) => {
   const handle = d.querySelector('.sheet-handle');
   if (!handle) return;
@@ -1203,7 +1223,7 @@ document.querySelectorAll('dialog.sheet').forEach((d) => {
     if (dy > 30 && d.classList.contains('expanded') && !fast && dy < 160) {
       d.classList.remove('expanded'); d.style.transform = ''; return;
     }
-    if (dy > 90 || (dy > 30 && fast)) { closeSheetAnimated(d); return; }
+    if (dy > 90 || (dy > 30 && fast)) { d.style.transition = 'none'; d.close(); return; }
     d.style.transform = '';
   };
   handle.addEventListener('pointerup', end);
