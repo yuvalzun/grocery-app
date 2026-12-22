@@ -26,12 +26,14 @@
 
 /* ---------- List ---------- */
 .list {
+  display: flow-root; /* keeps the first category's margin inside, so a short list doesn't scroll by a few px */
   overflow-anchor: none; /* heights animate; the browser shouldn't "correct" the scroll meanwhile */
   touch-action: pan-y pinch-zoom; /* sideways belongs to the tab swipe */
   min-height: calc(100dvh - var(--topbar-h, 112px)); /* so a swipe works below a short list too */
 }
 .quick { touch-action: pan-x pan-y; }
-body { overflow-x: clip; overscroll-behavior-x: none; }
+body { overflow-x: clip; }
+html, body { overscroll-behavior: none; } /* our own rubber band at the edges (motion.js); no pull-to-refresh */
 
 .cat-card { position: relative; }
 .item.going { position: absolute; inset-inline: 0; pointer-events: none; }
