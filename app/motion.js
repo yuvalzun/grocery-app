@@ -60,6 +60,7 @@ function markDone(li) {
 
 function animateChange(renderFn) {
   if (lessMotion()) { renderFn(); leaving.clear(); announce(); return; }
+  resetBand();
   const before = measureList();
   renderFn();
   const live = new Map([...listEl.querySelectorAll('.category')].map((s) => [s.dataset.cat, s]));
@@ -140,6 +141,7 @@ function announce() {
 
 // ---------- Collapse / expand a category, in place ----------
 function setCollapsed(sec, collapsed) {
+  resetBand();
   const card = sec.querySelector('.cat-card');
   const from = card.getBoundingClientRect().height;
   card.getAnimations().forEach((a) => a.cancel());
@@ -289,6 +291,7 @@ function goToMode(mode, velocity = 0) {
   const from = prefs.mode;
   const x = stopSettling();
   leaving.clear();
+  resetBand();
   scrollAt[from] = window.scrollY;
   const w = pageW();
   makeGhost(from, scrollAt[from]);
@@ -383,6 +386,139 @@ window.addEventListener('resize', () => {
   thumb.style.transform = '';
   clearPager();
 });
+
+// ---------- Rubber band: pulled past its top or bottom, the rows spread apart, then spring back together ----------
+// The list is stretched from the edge being pulled, and every row on screen is shrunk back by the same amount.
+// So only the gaps grow; text and checkboxes keep their shape. Uses `scale`, so it never fights the tab swipe,
+// which uses `transform`. The browser keeps doing the scrolling (all listeners are passive); its own edge effect
+// is turned off in motion.css.
+const BAND = {
+  max: 40,     // px added across one screen of rows at the hardest pull (about 3px per row)
+  give: 220,   // higher = stiffer
+  spring: 16,  // 1/s, how fast it returns
+  flingMax: 1, // px/ms, so a hard fling still lands softly
+};
+let band = null;      // while the finger pulls past an edge: { side, y0 }
+let bandSide = 0;     // the edge the stretch is anchored to: 1 top, -1 bottom
+let bandRows = [];    // what is on screen and keeps its shape
+let bandBack = [];    // the spring-back animations
+let touchY = null;
+let touchMoved = false;
+let flingUntil = 0;   // until then, a scroll is the momentum of the last touch
+let lastPos = { y: 0, t: 0, v: 0 };
+
+const stretch = (px) => 1 + px / window.innerHeight;
+const bandPx = () => ((parseFloat(getComputedStyle(listEl).scale.split(' ')[1]) || 1) - 1) * window.innerHeight;
+const maxScroll = () => document.documentElement.scrollHeight - window.innerHeight;
+const canScroll = () => maxScroll() > 1; // a list that fits on the screen has no edge to hit, so it never stretches
+const atTop = () => canScroll() && window.scrollY <= 0;
+const atBottom = () => canScroll() && window.scrollY >= maxScroll() - 1;
+
+function resetBand() {
+  bandBack.forEach((a) => { a.onfinish = null; a.cancel(); });
+  bandBack = [];
+  bandRows.forEach((el) => { el.style.scale = ''; });
+  bandRows = [];
+  band = null;
+  flingUntil = 0;
+  listEl.style.scale = '';
+  listEl.style.transformOrigin = '';
+}
+
+function startStretch(side) {
+  bandSide = side;
+  listEl.style.transformOrigin = side > 0 ? '50% 0' : '50% 100%';
+  const h = window.innerHeight;
+  bandRows = [...listEl.querySelectorAll('.item, .cat-header, .quick, .reminder, .welcome, .empty')].filter((el) => {
+    const r = el.getBoundingClientRect();
+    return r.height && r.bottom > -100 && r.top < h + 100;
+  });
+}
+
+function setStretch(px) {
+  const k = stretch(px);
+  listEl.style.scale = `1 ${k}`;
+  bandRows.forEach((el) => { el.style.scale = `1 ${1 / k}`; });
+}
+
+// Critically damped: one smooth return, no wobble.
+function springBand(side, from, velocity) {
+  resetBand();
+  startStretch(side);
+  const w = BAND.spring;
+  const ks = [];
+  let t = 0;
+  for (; t < 0.7; t += 1 / 60) {
+    const p = (from + (velocity * 1000 + w * from) * t) * Math.exp(-w * t);
+    ks.push(stretch(p));
+    if (t > 0.1 && p < 0.3) break;
+  }
+  ks.push(1);
+  const opts = { duration: t * 1000, easing: 'linear' };
+  const rowFrames = ks.map((k) => ({ scale: `1 ${1 / k}` }));
+  bandBack = [listEl.animate(ks.map((k) => ({ scale: `1 ${k}` })), opts), ...bandRows.map((el) => el.animate(rowFrames, opts))];
+  bandBack[0].onfinish = resetBand;
+}
+
+function releaseBand() {
+  if (!band) return;
+  springBand(band.side, bandPx(), 0);
+}
+
+listEl.addEventListener('touchstart', (e) => {
+  flingUntil = 0;
+  touchMoved = false;
+  if (e.touches.length > 1) { touchY = null; releaseBand(); return; }
+  touchY = e.touches[0].clientY;
+}, { passive: true });
+
+listEl.addEventListener('touchmove', (e) => {
+  if (touchY === null || lessMotion()) return;
+  if (drag && drag.locked) { releaseBand(); touchY = null; return; } // sideways: this touch belongs to the tabs
+  const y = e.touches[0].clientY;
+  const dy = y - touchY;
+  if (!touchMoved && Math.abs(dy) < 10) return; // a tap or a hold
+  touchMoved = true;
+  if (!band) {
+    const side = dy > 0 && atTop() ? 1 : dy < 0 && atBottom() ? -1 : 0;
+    if (side) {
+      // Caught while springing back: carry on from where it is.
+      const now = bandBack.length && bandSide === side ? Math.min(BAND.max * 0.95, Math.max(0, bandPx())) : 0;
+      resetBand();
+      startStretch(side);
+      band = { side, y0: y + side * BAND.give * Math.log(1 - now / BAND.max) };
+    }
+  }
+  if (band) {
+    const pull = (y - band.y0) * band.side;
+    if (pull < 0) resetBand();
+    else setStretch(BAND.max * (1 - Math.exp(-pull / BAND.give)));
+  }
+  touchY = y;
+}, { passive: true });
+
+function endTouch(e) {
+  if (e.touches.length) return;
+  touchY = null;
+  if (band) releaseBand();
+  else if (touchMoved) flingUntil = performance.now() + 3000;
+}
+listEl.addEventListener('touchend', endTouch, { passive: true });
+listEl.addEventListener('touchcancel', endTouch, { passive: true });
+
+// A fling that runs into the edge: a small bump, as strong as the speed it arrived with.
+window.addEventListener('scroll', () => {
+  const now = performance.now();
+  const y = window.scrollY;
+  const dt = now - lastPos.t;
+  const v = dt > 0 && dt < 100 ? (y - lastPos.y) / dt : 0;
+  const speed = Math.max(Math.abs(v), Math.abs(lastPos.v)) * Math.sign(v); // the last step is cut short by the edge
+  lastPos = { y, t: now, v };
+  if (now > flingUntil || touchY !== null || Math.abs(speed) < 0.3 || lessMotion()) return;
+  if ((speed < 0 && atTop()) || (speed > 0 && atBottom())) {
+    springBand(speed < 0 ? 1 : -1, 0, Math.min(Math.abs(speed), BAND.flingMax));
+  }
+}, { passive: true });
 
 // First paint is done: from here on, state changes may animate.
 requestAnimationFrame(() => requestAnimationFrame(() => document.documentElement.classList.remove('no-motion')));
