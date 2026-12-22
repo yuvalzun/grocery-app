@@ -1,8 +1,8 @@
 // Offline support. Network first (so edits show up right away while developing),
 // falling back to the cache when there is no signal, e.g. in the supermarket.
 
-const CACHE = 'grocery-v2';
-const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'data.js', 'manifest.webmanifest', 'icon.svg'];
+const CACHE = 'grocery-v3';
+const SHELL = ['./', 'index.html', 'styles.css', 'motion.css', 'app.js', 'motion.js', 'data.js', 'manifest.webmanifest', 'icon.svg'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));

@@ -1,0 +1,79 @@
+/* Motion: feedback, list changes, tab swipe, sheets. Loaded after styles.css. */
+:root {
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+/* On first paint and while the theme flips, nothing fades or slides. */
+.no-motion *, .no-motion *::before, .no-motion *::after { transition: none !important; }
+
+/* ---------- Press feedback ---------- */
+.icon-btn, .btn, .chip, .quick-chip, .add-btn, .link-btn, #toast-undo {
+  transition: transform 140ms var(--ease-out), background-color 120ms ease, color 120ms ease, opacity 120ms ease;
+}
+.btn:not(:disabled):active, .chip:active, .quick-chip:active, .link-btn:active, #toast-undo:active { transform: scale(0.97); }
+.icon-btn:not(:disabled):active, .add-btn:active { transform: scale(0.94); }
+.check .box { transition: transform 140ms var(--ease-out); } /* the fill itself is instant */
+.check:active .box { transform: scale(0.88); }
+
+/* Full-width rows get a tint: a whole row shrinking looks loose. */
+.item-body:active, .suggest-row:not([aria-disabled="true"]):active, .recipe-open:active, .pick:not(.text):active { background: var(--seg-bg); }
+
+/* Ticks inside sheets change in place now, so they can fade. */
+.pick .box { transition: background-color 120ms ease; }
+.pick .box svg { transition: opacity 120ms ease; }
+.star svg { transition: fill 120ms ease; }
+
+/* ---------- List ---------- */
+.list {
+  overflow-anchor: none; /* heights animate; the browser shouldn't "correct" the scroll meanwhile */
+  touch-action: pan-y pinch-zoom; /* sideways belongs to the tab swipe */
+  min-height: calc(100dvh - var(--topbar-h, 112px)); /* so a swipe works below a short list too */
+}
+.quick { touch-action: pan-x pan-y; }
+body { overflow-x: clip; overscroll-behavior-x: none; }
+
+.cat-card { position: relative; }
+.item.going { position: absolute; inset-inline: 0; pointer-events: none; }
+.category.leaving { pointer-events: none; }
+.cat-done { display: inline-grid; color: var(--accent-text); }
+.cat-done svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.seg-count { will-change: transform; }
+
+/* The neighbor tab, next to the list while swiping. */
+.ghost-page { position: fixed; top: 0; bottom: 0; overflow: hidden; z-index: 1; pointer-events: none; }
+
+/* ---------- Long press: linear while holding (it shows time passing), quick to let go ---------- */
+.cat-name, .tag { position: relative; }
+.cat-name::after, .tag::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background: var(--accent);
+  opacity: 0.28;
+  clip-path: inset(0 0 0 100%); /* empty; fills from the right */
+  transition: clip-path 160ms var(--ease-out);
+  pointer-events: none;
+}
+.cat-name::after { inset: -5px -9px; border-radius: 9px; }
+.cat-name.charging::after, .tag.charging::after { clip-path: inset(0); transition: clip-path 380ms linear; }
+
+/* ---------- Sheets ---------- */
+.sheet[open]::backdrop { animation: fade-in 200ms ease; }
+dialog.exiting { display: block !important; pointer-events: none; }
+.sheet.exiting { inset: 0; height: fit-content; }
+#recipe-editor.exiting { height: min(94dvh, calc(var(--vvh, 100dvh) - 16px)); }
+.sheet.expanded.exiting { height: calc(var(--vvh, 100dvh) - var(--kb, 0px)); }
+.page.exiting { inset: 0; }
+dialog.exiting::backdrop { animation: fade-out 180ms ease forwards; pointer-events: none; }
+@keyframes fade-in { from { opacity: 0; } }
+@keyframes fade-out { to { opacity: 0; } }
+
+/* ---------- Less motion: fades stay, movement goes ---------- */
+@media (prefers-reduced-motion: reduce) {
+  .sheet[open], .page[open] { animation: fade-in 160ms ease; }
+  .seg-thumb, .cat-chevron, .switch-row input::after, .sheet { transition: none !important; }
+  .btn:active, .chip:active, .quick-chip:active, .link-btn:active, #toast-undo:active,
+  .icon-btn:active, .add-btn:active, .check:active .box { transform: none !important; }
+}
